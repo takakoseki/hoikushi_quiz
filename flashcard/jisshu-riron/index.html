@@ -36,6 +36,24 @@
   <meta name="twitter:site" content="@hoikushi_quiz">
 
   <link rel="stylesheet" href="../style.css?v=20260916a">
+  <style>
+    /* もしもの広告コードには class を足せない（CLAUDE.md ルール122）ため、
+       カードの外側から .promo-link（style.css）と同じボタンの見た目を付ける */
+    .promo-card[data-promo="music"] > a {
+      display: inline-block;
+      font-size: 0.79rem;
+      font-weight: 700;
+      color: var(--c-primary);
+      text-decoration: none;
+      border: 1px solid var(--c-primary);
+      border-radius: 7px;
+      padding: 7px 15px;
+      background: #fff;
+      transition: background 0.15s, color 0.15s;
+    }
+    .promo-card[data-promo="music"] > a::after { content: ' →'; }
+    .promo-card[data-promo="music"] > a:hover { background: var(--c-primary); color: #fff; }
+  </style>
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../ogp.png">
   <script type="application/ld+json">
@@ -325,7 +343,15 @@
         <p class="exam-note">※ 課題曲や実施要領は年度によって変わります。受験の際は必ず一般社団法人 全国保育士養成協議会の公式情報をご確認ください。</p>
       </section>
 
-      <section class="promo-section" id="promo-page" data-promo="music" data-placement="jisshu"></section>
+      <section class="promo-section">
+        <div class="promo-card" data-promo="music" data-placement="jisshu">
+          <p class="promo-pr">PR</p>
+          <p class="promo-title">実技の弾き歌いの練習に不安がある方へ</p>
+          <p class="promo-body">実技試験の音楽では、課題曲をピアノまたはギターで伴奏しながら歌います。独学での練習に不安がある場合は、オンラインのレッスンで教わる方法もあります。オルコネは Google Meet や Zoom で受けるオンライン音楽教室で、ピアノ・ギター・ボーカルなどのレッスンがあり、無料の体験レッスンも用意されています。料金やレッスンの内容は、公式サイトで確認できます。</p>
+          <!-- もしもアフィリエイトの広告コード（テキスト）。規約で改変が禁じられているため、提供されたまま貼っている。見た目は head の style で外側から付けている（CLAUDE.md ルール122） -->
+          <a href="//af.moshimo.com/af/c/click?a_id=5716975&p_id=5100&pc_id=13798&pl_id=67166" rel="nofollow" referrerpolicy="no-referrer-when-downgrade" attributionsrc>『オルコネ』公式サイトーオンライン音楽教室</a><img src="//i.moshimo.com/af/i/impression?a_id=5716975&p_id=5100&pc_id=13798&pl_id=67166" width="1" height="1" style="border:none;" loading="lazy">
+        </div>
+      </section>
 
       <section class="subject-links-section">
         <h2>他の科目の一問一答</h2>
@@ -456,5 +482,32 @@
   <script>window.PRESET_SUBJECT = '保育実習理論'; window.PRESET_SUBJECT_COUNT = 112;</script>
   <script defer src="../questions.js?v=20260922a"></script>
   <script defer src="../app.js?v=20261026a"></script>
+  <script>
+    // 音楽教室（オルコネ）の枠の計測。広告コードは改変できないため、id を付けずにカードの中のリンクを探して付ける（CLAUDE.md ルール122）。
+    (function () {
+      const promoCard = document.querySelector('.promo-card[data-promo="music"][data-placement="jisshu"]');
+      if (!promoCard) return;
+      const params = { promo_id: 'music', placement: 'jisshu', subject: '保育実習理論' };
+      const promoLink = promoCard.querySelector('a');
+      if (promoLink) {
+        promoLink.addEventListener('click', function () {
+          try {
+            if (typeof gtag === 'function') gtag('event', 'affiliate_click', params);
+          } catch (e) { /* 計測失敗は無視 */ }
+        });
+      }
+      // カードが実際に画面に入ったときに1回だけ送る（app.js の promo_view と揃えている）
+      if (typeof IntersectionObserver === 'function') {
+        const promoObserver = new IntersectionObserver(function (entries) {
+          if (!entries.some(function (e) { return e.isIntersecting; })) return;
+          promoObserver.disconnect();
+          try {
+            if (typeof gtag === 'function') gtag('event', 'promo_view', params);
+          } catch (e) { /* 計測失敗は無視 */ }
+        }, { threshold: 0.5 });
+        promoObserver.observe(promoCard);
+      }
+    })();
+  </script>
 </body>
 </html>

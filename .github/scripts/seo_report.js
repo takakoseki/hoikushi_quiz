@@ -30,6 +30,7 @@ const PROMO_LABEL = {
   music:  'オルコネ（音楽教室）',
   course: '四谷学院（保育士講座）',
   career: '転職サービス',
+  rhythmic: '資格のオトキャン（リトミック講師資格）',
 };
 const PLACEMENT_LABEL = {
   top:      'トップページ',
@@ -37,6 +38,7 @@ const PLACEMENT_LABEL = {
   result:   'クイズ結果画面',
   jitsugi:  '実技試験ページ',
   dokugaku: '独学ガイドページ',
+  goukakugo: '合格後ページ',
 };
 
 // 科目名 → 科目ページのディレクトリ名。
