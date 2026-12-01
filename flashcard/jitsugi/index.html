@@ -36,6 +36,24 @@
   <meta name="twitter:site" content="@hoikushi_quiz">
 
   <link rel="stylesheet" href="../style.css?v=20260916a">
+  <style>
+    /* もしもの広告コードには class を足せない（CLAUDE.md ルール122）ため、
+       カードの外側から .promo-link（style.css）と同じボタンの見た目を付ける */
+    .promo-card[data-promo="music"] > a {
+      display: inline-block;
+      font-size: 0.79rem;
+      font-weight: 700;
+      color: var(--c-primary);
+      text-decoration: none;
+      border: 1px solid var(--c-primary);
+      border-radius: 7px;
+      padding: 7px 15px;
+      background: #fff;
+      transition: background 0.15s, color 0.15s;
+    }
+    .promo-card[data-promo="music"] > a::after { content: ' →'; }
+    .promo-card[data-promo="music"] > a:hover { background: var(--c-primary); color: #fff; }
+  </style>
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../ogp.png">
 
@@ -183,6 +201,16 @@
       <p class="page-note"><strong>この内容は2026年8月10日時点のものです（前期・後期それぞれの概要と照合しています）。</strong>一般社団法人 全国保育士養成協議会が公表する実技試験の概要にもとづいて構成していますが、<strong>試験時間・持ち物・使用できる楽器などの実施要領は、年度や試験回によって変更されることがあります</strong>（過去には使用できる楽器の範囲が変更された例があります）。課題曲・お話の題材は毎回変わるため、本ページでは掲載していません。試験日程は、直近の回の日程をページ上部に掲載しています。<br>
       受験を申請される際は、必ず<a href="https://www.hoyokyo.or.jp/exam/" target="_blank" rel="noopener">全国保育士養成協議会の公式サイト</a>で、その回の受験申請の手引きをご確認ください。本ページは分野を選ぶ際の判断材料としてご利用ください。</p>
 
+      <section class="promo-section">
+        <div class="promo-card" data-promo="music" data-placement="jitsugi">
+          <p class="promo-pr">PR</p>
+          <p class="promo-title">弾き歌いの練習を、教わりながら進めたい方へ</p>
+          <p class="promo-body">音楽を選んだ場合、伴奏と歌を合わせる弾き歌いの練習には時間がかかります。オンラインの音楽教室で、講師に教わりながら練習する方法もあります。オルコネは Google Meet や Zoom で受けるオンライン音楽教室で、ピアノ・ギター・ボーカルなどのレッスンがあり、無料の体験レッスンも用意されています。料金やレッスンの内容は、公式サイトで確認できます。</p>
+          <!-- もしもアフィリエイトの広告コード（テキスト）。規約で改変が禁じられているため、提供されたまま貼っている。見た目は head の style で外側から付けている（CLAUDE.md ルール122） -->
+          <a href="//af.moshimo.com/af/c/click?a_id=5716975&p_id=5100&pc_id=13798&pl_id=67166" rel="nofollow" referrerpolicy="no-referrer-when-downgrade" attributionsrc>『オルコネ』公式サイトーオンライン音楽教室</a><img src="//i.moshimo.com/af/i/impression?a_id=5716975&p_id=5100&pc_id=13798&pl_id=67166" width="1" height="1" style="border:none;" loading="lazy">
+        </div>
+      </section>
+
     </main>
   </div>
 
@@ -193,5 +221,32 @@
     <a href="../privacy.html">プライバシーポリシー</a>
   </footer>
 
+  <script>
+    // 音楽教室（オルコネ）の枠の計測。広告コードは改変できないため、id を付けずにカードの中のリンクを探して付ける（CLAUDE.md ルール122）。
+    (function () {
+      const promoCard = document.querySelector('.promo-card[data-promo="music"][data-placement="jitsugi"]');
+      if (!promoCard) return;
+      const params = { promo_id: 'music', placement: 'jitsugi', subject: '実技試験' };
+      const promoLink = promoCard.querySelector('a');
+      if (promoLink) {
+        promoLink.addEventListener('click', function () {
+          try {
+            if (typeof gtag === 'function') gtag('event', 'affiliate_click', params);
+          } catch (e) { /* 計測失敗は無視 */ }
+        });
+      }
+      // カードが実際に画面に入ったときに1回だけ送る（app.js の promo_view と揃えている）
+      if (typeof IntersectionObserver === 'function') {
+        const promoObserver = new IntersectionObserver(function (entries) {
+          if (!entries.some(function (e) { return e.isIntersecting; })) return;
+          promoObserver.disconnect();
+          try {
+            if (typeof gtag === 'function') gtag('event', 'promo_view', params);
+          } catch (e) { /* 計測失敗は無視 */ }
+        }, { threshold: 0.5 });
+        promoObserver.observe(promoCard);
+      }
+    })();
+  </script>
 </body>
 </html>
