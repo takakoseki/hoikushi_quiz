@@ -36,6 +36,24 @@
   <meta name="twitter:site" content="@hoikushi_quiz">
 
   <link rel="stylesheet" href="../style.css?v=20260916a">
+  <style>
+    /* もしもの広告コードには class を足せない（CLAUDE.md ルール122）ため、
+       カードの外側から .promo-link（style.css）と同じボタンの見た目を付ける */
+    .promo-card[data-promo="rhythmic"] > a {
+      display: inline-block;
+      font-size: 0.79rem;
+      font-weight: 700;
+      color: var(--c-primary);
+      text-decoration: none;
+      border: 1px solid var(--c-primary);
+      border-radius: 7px;
+      padding: 7px 15px;
+      background: #fff;
+      transition: background 0.15s, color 0.15s;
+    }
+    .promo-card[data-promo="rhythmic"] > a::after { content: ' →'; }
+    .promo-card[data-promo="rhythmic"] > a:hover { background: var(--c-primary); color: #fff; }
+  </style>
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../ogp.png">
 
@@ -133,8 +151,8 @@
           <p class="promo-pr">PR</p>
           <p class="promo-title">保育の中で、音楽あそびを広げたい方へ</p>
           <p class="promo-body">歌・リズム・体の動きを組み合わせたリトミックの指導を、通信講座で学ぶ方法もあります。（一社）国際あそびうた音楽協会が認定する講座で、オンラインで自分のペースで学べます。受講条件や認定の条件は、講座の公式ページで確認できます。</p>
-          <!-- もしもアフィリエイトの広告コード。規約で改変が禁じられているため、提供されたまま貼っている -->
-          <a href="//af.moshimo.com/af/c/click?a_id=5716976&p_id=4837&pc_id=12850&pl_id=64183" rel="nofollow" referrerpolicy="no-referrer-when-downgrade" attributionsrc><img src="//image.moshimo.com/af-img/4386/000000064183.gif" width="120" height="60" style="border:none;"></a><img src="//i.moshimo.com/af/i/impression?a_id=5716976&p_id=4837&pc_id=12850&pl_id=64183" width="1" height="1" style="border:none;" loading="lazy">
+          <!-- もしもアフィリエイトの広告コード（自由テキスト）。規約で改変が禁じられているため、「（自由テキスト）」の部分だけを文言に置き換え、ほかは提供されたまま貼っている。見た目は head の style で外側から付けている（CLAUDE.md ルール122） -->
+          <a href="//af.moshimo.com/af/c/click?a_id=5716976&p_id=4837&pc_id=12850&pl_id=63933" rel="nofollow" referrerpolicy="no-referrer-when-downgrade" attributionsrc>リトミック講師資格の講座を見る</a><img src="//i.moshimo.com/af/i/impression?a_id=5716976&p_id=4837&pc_id=12850&pl_id=63933" width="1" height="1" style="border:none;" loading="lazy">
         </div>
       </section>
 
