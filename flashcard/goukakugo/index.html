@@ -128,6 +128,16 @@
         <p class="exam-lead">どの方法で探す場合も、働き始める時期と保育士証が届く時期が合うよう、登録申請の時期を確認しておくと安心です。</p>
       </section>
 
+      <section class="promo-section">
+        <div class="promo-card" data-promo="rhythmic" data-placement="goukakugo">
+          <p class="promo-pr">PR</p>
+          <p class="promo-title">保育の中で、音楽あそびを広げたい方へ</p>
+          <p class="promo-body">歌・リズム・体の動きを組み合わせたリトミックの指導を、通信講座で学ぶ方法もあります。（一社）国際あそびうた音楽協会が認定する講座で、オンラインで自分のペースで学べます。受講条件や認定の条件は、講座の公式ページで確認できます。</p>
+          <!-- もしもアフィリエイトの広告コード。規約で改変が禁じられているため、提供されたまま貼っている -->
+          <a href="//af.moshimo.com/af/c/click?a_id=5716976&p_id=4837&pc_id=12850&pl_id=64183" rel="nofollow" referrerpolicy="no-referrer-when-downgrade" attributionsrc><img src="//image.moshimo.com/af-img/4386/000000064183.gif" width="120" height="60" style="border:none;"></a><img src="//i.moshimo.com/af/i/impression?a_id=5716976&p_id=4837&pc_id=12850&pl_id=64183" width="1" height="1" style="border:none;" loading="lazy">
+        </div>
+      </section>
+
       <section class="exam-section">
         <h2>まだ合格していない科目がある方へ</h2>
         <p class="exam-lead">合格した科目は3年間有効です。残りの科目に絞って対策すれば、次の試験で全科目をそろえることも十分に狙えます。本サイトでは全9科目の一問一答を無料で解けます。</p>
@@ -146,6 +156,38 @@
     <a href="../dokugaku/">独学の進め方</a>
     <a href="../privacy.html">プライバシーポリシー</a>
   </footer>
+
+  <script>
+    // クイズ本体は読み込まないため、訴求の計測のみ個別に行う（dokugaku と同じ形）。
+    // 広告コードは改変できないため、id を付けずにカードの中のリンクを探して計測を付ける。
+    (function () {
+      const promoCard = document.querySelector('.promo-card[data-promo="rhythmic"]');
+      if (!promoCard) return;
+      const promoLink = promoCard.querySelector('a');
+      if (promoLink) {
+        promoLink.addEventListener('click', function () {
+          try {
+            if (typeof gtag === 'function') {
+              gtag('event', 'affiliate_click', { promo_id: 'rhythmic', placement: 'goukakugo', subject: '合格後' });
+            }
+          } catch (e) { /* 計測失敗は無視 */ }
+        });
+      }
+      // カードが実際に画面に入ったときに1回だけ送る（app.js の promo_view と揃えている）
+      if (typeof IntersectionObserver === 'function') {
+        const promoObserver = new IntersectionObserver(function (entries) {
+          if (!entries.some(function (e) { return e.isIntersecting; })) return;
+          promoObserver.disconnect();
+          try {
+            if (typeof gtag === 'function') {
+              gtag('event', 'promo_view', { promo_id: 'rhythmic', placement: 'goukakugo', subject: '合格後' });
+            }
+          } catch (e) { /* 計測失敗は無視 */ }
+        }, { threshold: 0.5 });
+        promoObserver.observe(promoCard);
+      }
+    })();
+  </script>
 
 </body>
 </html>
