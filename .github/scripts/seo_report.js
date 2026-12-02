@@ -115,6 +115,32 @@ function diffLabel(current, prev) {
   return `→0 (0%)`;
 }
 
+// 前週の値を、同じページの行に添える（ランディングページ別・ページ別閲覧数・GSC のページ別）。
+// これらの表は前週の値が載らず、分析のたびに前週のメールと並べて比べていたため（CLAUDE.md ルール125）。
+// 前週の表に出ていないページは prev を null にし、表では「–」と出す。
+function attachPrev(rows, prevRows, keyOf) {
+  const prevMap = new Map(prevRows.map(r => [keyOf(r), r]));
+  return rows.map(r => ({ ...r, prev: prevMap.get(keyOf(r)) || null }));
+}
+
+const fmtPct = (v) => (v === undefined || v === null || isNaN(v)) ? '–' : (v * 100).toFixed(1) + '%';
+
+// 今週の値に前週の値を添える。列を増やすとスマホで表が横に広がるため、同じセルに入れる。
+// HTML は前週を（ ）に入れて小さい字で下の行に、テキストは（ ）で後ろに付ける。
+// 列の狭い表（ページ別閲覧数など）で折り返されないよう、前週の値は nowrap にする。
+function withPrevHtml(curText, prevRow, fmt) {
+  return `${curText}<br><span style="color:#888;font-size:12px;white-space:nowrap;">（${prevRow ? fmt(prevRow) : '–'}）</span>`;
+}
+function withPrevText(curText, prevRow, fmt) {
+  return `${curText}（${prevRow ? fmt(prevRow) : '–'}）`;
+}
+
+// 前週の値の注記。前週の取得に失敗したときは「前週にないページ」と区別できるように書く（ルール43）
+function prevNote(prevFetched, format) {
+  if (!prevFetched) return '前週の値を取得できなかったため、前週はすべて「–」と出ています（前週にページがなかったという意味ではありません）。';
+  return (format === 'html' ? '下の小さい字の（ ）内は前週の値。' : '（ ）内は前週の値。') + '前週の表に出ていないページは「–」。';
+}
+
 function shortUrl(url) {
   return url.replace(/^https?:\/\/[^/]+/, '') || '/';
 }
@@ -580,7 +606,7 @@ function createIssue(title, body) {
 async function sendEmail(reportData, issueBody) {
   const { today, curr, prev, ga4Rows, ga4PageRows, ga4DeviceRows, topPages, lowCtr, opportunity, goals,
           affiliateRows, prevAffiliateRows, newReturnRows, landingRows, sourceRows,
-          subjectQueryRows, competingQueries, themeQueryRows, crawl } = reportData;
+          subjectQueryRows, competingQueries, themeQueryRows, crawl, prevFetched } = reportData;
 
   const transporter = nodemailer.createTransport({
     host: 'smtp.gmail.com',
@@ -627,7 +653,7 @@ async function sendEmail(reportData, issueBody) {
 
   const landingHtml = landingRows.length > 0
     ? landingRows.map(r =>
-        `<tr>${tdl(r.path)}${td(r.sessions)}${td((r.bounceRate * 100).toFixed(1) + '%')}${td((r.engagementRate * 100).toFixed(1) + '%')}</tr>`).join('')
+        `<tr>${tdl(r.path)}${td(withPrevHtml(r.sessions, r.prev, p => p.sessions))}${td(fmtPct(r.bounceRate))}${td(withPrevHtml(fmtPct(r.engagementRate), r.prev, p => fmtPct(p.engagementRate)))}</tr>`).join('')
     : `<tr><td colspan="4" style="padding:4px 8px;">データなし</td></tr>`;
 
   const channelHtml = ga4Rows.length > 0
@@ -646,12 +672,12 @@ async function sendEmail(reportData, issueBody) {
     ? ga4PageRows.map(r => {
         const pvPerSession = r.sessions > 0 ? (r.pageviews / r.sessions).toFixed(2) : '–';
         const dur = isNaN(r.avgDuration) ? '–' : fmtDuration(r.avgDuration);
-        return `<tr>${tdl(r.path)}${td(r.sessions)}${td(r.pageviews)}${td(pvPerSession)}${td(isNaN(r.bounceRate) ? '–' : (r.bounceRate * 100).toFixed(1) + '%')}${td(dur)}${td(isNaN(r.engagementRate) ? '–' : (r.engagementRate * 100).toFixed(1) + '%')}</tr>`;
+        return `<tr>${tdl(r.path)}${td(withPrevHtml(r.sessions, r.prev, p => p.sessions))}${td(r.pageviews)}${td(pvPerSession)}${td(fmtPct(r.bounceRate))}${td(dur)}${td(withPrevHtml(fmtPct(r.engagementRate), r.prev, p => fmtPct(p.engagementRate)))}</tr>`;
       }).join('')
     : `<tr><td colspan="7" style="padding:4px 8px;">データなし</td></tr>`;
 
   const pageHtml = topPages.length > 0
-    ? topPages.map(r => `<tr>${tdl(shortUrl(r.keys[0]))}${td(r.clicks)}${td(r.impressions)}${td((r.ctr*100).toFixed(1)+'%')}${td(r.position.toFixed(1)+'位')}</tr>`).join('')
+    ? topPages.map(r => `<tr>${tdl(shortUrl(r.keys[0]))}${td(withPrevHtml(r.clicks, r.prev, p => p.clicks))}${td(withPrevHtml(r.impressions, r.prev, p => p.impressions))}${td((r.ctr*100).toFixed(1)+'%')}${td(withPrevHtml(r.position.toFixed(1)+'位', r.prev, p => p.position.toFixed(1)))}</tr>`).join('')
     : `<tr><td colspan="5" style="padding:4px 8px;">データなし</td></tr>`;
 
   const lowCtrHtml = lowCtr.map(r =>
@@ -722,6 +748,7 @@ ${crawl.alert ? `<p style="font-size:14px;font-weight:bold;color:#b00;">${crawl.
   <tr style="background:#f0f0f0;">${th('着地ページ')}${th('セッション')}${th('直帰率')}${th('エンゲージメント率')}</tr>
   ${landingHtml}
 </table>
+<p style="font-size:12px;color:#666;">${prevNote(prevFetched.landing, 'html')}</p>
 
 <h3>💻 デバイス別内訳（GA4）</h3>
 <table border="1" cellspacing="0" style="border-collapse:collapse;font-size:14px;">
@@ -734,12 +761,14 @@ ${crawl.alert ? `<p style="font-size:14px;font-weight:bold;color:#b00;">${crawl.
   <tr style="background:#f0f0f0;">${th('ページ')}${th('セッション')}${th('PV')}${th('PV/セッション')}${th('直帰率')}${th('平均滞在時間')}${th('エンゲージメント率')}</tr>
   ${ga4PageHtml}
 </table>
+<p style="font-size:12px;color:#666;">${prevNote(prevFetched.ga4Page, 'html')}</p>
 
 <h3>📄 ページ別パフォーマンス（GSC）</h3>
 <table border="1" cellspacing="0" style="border-collapse:collapse;font-size:14px;">
   <tr style="background:#f0f0f0;">${th('ページ')}${th('クリック')}${th('表示')}${th('CTR')}${th('順位')}</tr>
   ${pageHtml}
 </table>
+<p style="font-size:12px;color:#666;">${prevNote(prevFetched.gscPage, 'html')}</p>
 
 ${subjectQueryRows.length > 0 ? `
 <h3>🔀 科目クエリをどのページが受けているか（GSC）</h3>
@@ -818,10 +847,11 @@ async function main() {
 
   const [
     gscTotals, prevGscTotals,
-    gscRows, ga4Rows, prevGscRows, prevGa4Rows, gscPageRows, ga4PageRows, ga4DeviceRows,
+    gscRows, ga4Rows, prevGscRows, prevGa4Rows, gscPageRows, ga4PageRowsRaw, ga4DeviceRows,
     affClickRows, prevAffClickRows, promoViewRows, prevPromoViewRows,
-    newReturnRows, prevNewReturnRows, landingRows, sourceRows,
+    newReturnRows, prevNewReturnRows, landingRowsRaw, sourceRows,
     gscQueryPageRows, goalQueryPageRows,
+    prevLandingRows, prevGa4PageRows, prevGscPageRows,
   ] = await Promise.all([
     fetchGSCTotals(auth, startDate, endDate),
     fetchGSCTotals(auth, prevStartDate, prevEndDate),
@@ -843,7 +873,20 @@ async function main() {
     fetchGSCByQueryPage(auth, startDate, endDate),
     // 目標（科目名の検索での科目ページの順位）用。閑散期でも表示が足りるよう長い期間で集計する
     fetchGSCByQueryPage(auth, dateStr(3 + GOAL.days - 1), endDate, 25000),
+    // 前週の値（ランディングページ別・ページ別閲覧数・GSC のページ別の表に添える）
+    fetchGA4Landing(auth, prevStartDate, prevEndDate),
+    fetchGA4ByPage(auth, prevStartDate, prevEndDate),
+    fetchGSCByPage(auth, prevStartDate, prevEndDate),
   ]);
+
+  const landingRows = attachPrev(landingRowsRaw, prevLandingRows, r => r.path);
+  const ga4PageRows = attachPrev(ga4PageRowsRaw, prevGa4PageRows, r => r.path);
+  // 前週の取得に失敗したとき（空の配列）は、注記で「前週にページがなかった」と区別する
+  const prevFetched = {
+    landing: prevLandingRows.length > 0,
+    ga4Page: prevGa4PageRows.length > 0,
+    gscPage: prevGscPageRows.length > 0,
+  };
 
   // クロールと登録の状態（sitemap.xml の全ページ）。sitemap を読めなかったときは「取得できず」と出す
   let sitemapPages = [];
@@ -880,9 +923,9 @@ async function main() {
   // ページ別（クリック数順、同数なら表示回数順）
   // 上位10件で切ると、クリックがまだ0の新設ページが必ず落ちて効果測定ができない。
   // サイトのページ数（十数ページ）が収まる件数にしている。
-  const topPages = [...gscPageRows]
+  const topPages = attachPrev([...gscPageRows]
     .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions)
-    .slice(0, 20);
+    .slice(0, 20), prevGscPageRows, r => r.keys[0]);
 
   // 分析：CTR低いクエリ（10回以上・CTR3%未満）
   const lowCtr = gscRows
@@ -1063,11 +1106,11 @@ async function main() {
   // ---- ランディングページ別（着地点。既存のページ別は経由も含む） ----
   if (landingRows.length > 0) {
     lines.push('### 🛬 ランディングページ別（GA4）');
-    lines.push('| 着地ページ | セッション | 直帰率 | エンゲージメント率 |');
+    lines.push('| 着地ページ | セッション（前週） | 直帰率 | エンゲージメント率（前週） |');
     lines.push('|-----------|-----------|--------|-----------------|');
     landingRows.forEach(r => lines.push(
-      `| ${r.path} | ${r.sessions} | ${(r.bounceRate * 100).toFixed(1)}% | ${(r.engagementRate * 100).toFixed(1)}% |`));
-    lines.push('');
+      `| ${r.path} | ${withPrevText(r.sessions, r.prev, p => p.sessions)} | ${fmtPct(r.bounceRate)} | ${withPrevText(fmtPct(r.engagementRate), r.prev, p => fmtPct(p.engagementRate))} |`));
+    lines.push('', `_${prevNote(prevFetched.landing, 'text')}_`, '');
   }
 
   if (ga4DeviceRows.length > 0) {
@@ -1080,25 +1123,25 @@ async function main() {
 
   if (ga4PageRows.length > 0) {
     lines.push('### 📄 ページ別閲覧数（GA4）');
-    lines.push('| ページ | セッション | PV | PV/セッション | 直帰率 | 平均滞在時間 | エンゲージメント率 |');
+    lines.push('| ページ | セッション（前週） | PV | PV/セッション | 直帰率 | 平均滞在時間 | エンゲージメント率（前週） |');
     lines.push('|-------|-----------|-----|--------------|--------|-------------|-----------------|');
     ga4PageRows.forEach(r => {
       const pvPerSession = r.sessions > 0 ? (r.pageviews / r.sessions).toFixed(2) : '–';
       const dur = isNaN(r.avgDuration) ? '–' : fmtDuration(r.avgDuration);
-      lines.push(`| ${r.path} | ${r.sessions} | ${r.pageviews} | ${pvPerSession} | ${isNaN(r.bounceRate) ? '–' : (r.bounceRate * 100).toFixed(1) + '%'} | ${dur} | ${isNaN(r.engagementRate) ? '–' : (r.engagementRate * 100).toFixed(1) + '%'} |`);
+      lines.push(`| ${r.path} | ${withPrevText(r.sessions, r.prev, p => p.sessions)} | ${r.pageviews} | ${pvPerSession} | ${fmtPct(r.bounceRate)} | ${dur} | ${withPrevText(fmtPct(r.engagementRate), r.prev, p => fmtPct(p.engagementRate))} |`);
     });
-    lines.push('');
+    lines.push('', `_${prevNote(prevFetched.ga4Page, 'text')}_`, '');
   }
 
   if (topPages.length > 0) {
     lines.push('---', '');
     lines.push('## 📄 ページ別パフォーマンス（GSC）', '');
-    lines.push('| ページ | クリック | 表示回数 | CTR | 順位 |');
+    lines.push('| ページ | クリック（前週） | 表示回数（前週） | CTR | 順位（前週） |');
     lines.push('|-------|--------|---------|-----|-----|');
     topPages.forEach(r => lines.push(
-      `| ${shortUrl(r.keys[0])} | ${r.clicks} | ${r.impressions} | ${(r.ctr*100).toFixed(1)}% | ${r.position.toFixed(1)}位 |`
+      `| ${shortUrl(r.keys[0])} | ${withPrevText(r.clicks, r.prev, p => p.clicks)} | ${withPrevText(r.impressions, r.prev, p => p.impressions)} | ${(r.ctr*100).toFixed(1)}% | ${withPrevText(r.position.toFixed(1) + '位', r.prev, p => p.position.toFixed(1) + '位')} |`
     ));
-    lines.push('');
+    lines.push('', `_${prevNote(prevFetched.gscPage, 'text')}_`, '');
   }
 
   if (subjectQueryRows.length > 0) {
@@ -1216,7 +1259,7 @@ async function main() {
 
   await sendEmail({ today, curr, prev, ga4Rows, ga4PageRows, ga4DeviceRows, topPages, lowCtr, opportunity, goals,
                     affiliateRows, prevAffiliateRows, newReturnRows, landingRows, sourceRows,
-                    subjectQueryRows, competingQueries, themeQueryRows, crawl }, issueBody);
+                    subjectQueryRows, competingQueries, themeQueryRows, crawl, prevFetched }, issueBody);
   console.log('✅ SEOレポートメール送信完了');
 }
 
@@ -1228,4 +1271,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { readSitemap, classifyCrawl, buildCrawlSection };
+module.exports = { readSitemap, classifyCrawl, buildCrawlSection, attachPrev, withPrevText, prevNote };
