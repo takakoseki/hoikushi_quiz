@@ -159,6 +159,8 @@ function goalHeading() {
 // 効果の確認の日まで気づかなかったため、毎週のレポートで全ページの状態を見る（CLAUDE.md ルール104）。
 
 const isoJst = (d) => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
+// 日本時間の「YYYY-MM-DD HH:MM」（変更と同じ日に読まれたページで、時刻を比べられるようにする）
+const jstDateTime = (d) => new Date(d).toLocaleString('sv-SE', { timeZone: 'Asia/Tokyo' }).slice(0, 16);
 const daysBetween = (fromIso, toIso) => Math.round((Date.parse(toIso) - Date.parse(fromIso)) / 86400000);
 
 function readSitemap(file = SITEMAP_PATH) {
@@ -183,6 +185,7 @@ async function fetchCrawlStatus(auth, pages) {
         path: shortUrl(p.loc),
         lastmod: p.lastmod,
         lastCrawl: s.lastCrawlTime ? isoJst(s.lastCrawlTime) : null,
+        lastCrawlTime: s.lastCrawlTime ? jstDateTime(s.lastCrawlTime) : null,
         verdict: s.verdict || null,
         coverageState: s.coverageState || null,
         canonicalOk: !s.googleCanonical || !s.userCanonical || s.googleCanonical === s.userCanonical,
@@ -204,6 +207,11 @@ function classifyCrawl(row, todayIso) {
   if (row.lastmod && (!row.lastCrawl || row.lastCrawl < row.lastmod)) {
     return { level: 1, status: `⚠️ 変更後にまだ読まれていない（変更から${daysBetween(row.lastmod, todayIso)}日）` };
   }
+  // sitemap の更新日は日付だけのため、同じ日に読まれたときは、変更の前に読まれたのか後なのかが分からない
+  // （2026-12-09、社会福祉ページは 11/29 12:48 に読まれ、ページの変更は同じ日の 18:45 だったが ✅ と出ていた）
+  if (row.lastmod && row.lastCrawl === row.lastmod) {
+    return { level: 1, status: '⚠️ 変更と同じ日に読まれた（変更の前か後か分からない）' };
+  }
   return { level: 2, status: '✅ 変更後に読まれている' };
 }
 
@@ -221,20 +229,22 @@ function buildCrawlSection(rows, todayIso) {
     ? 'URL検査の結果を取得できませんでした（すべてのページに問題がないという意味ではありません）。'
     : notIndexed + notCrawled === 0
       ? `いずれのページでも、登録されていないページや、変更後にまだ読まれていないページはありません（${items.length}ページ）。`
-      : `${items.length}ページのうち、🔴 登録されていないページが ${notIndexed}件、⚠️ 要確認のページ（変更後にまだ読まれていない・正規URLが一致しない）が ${notCrawled}件あります。`;
+      : `${items.length}ページのうち、🔴 登録されていないページが ${notIndexed}件、⚠️ 要確認のページ（変更後にまだ読まれていない・変更と同じ日に読まれた・正規URLが一致しない）が ${notCrawled}件あります。`;
   const failedNote = fetched && failed > 0 ? `URL検査を取得できなかったページが ${failed}件あります。` : '';
-  const action = '🔴・⚠️ のページは、Search Console の URL検査で「インデックス登録をリクエスト」を行う。ページを変えたのに読まれていない場合は、sitemap.xml の更新日が変更日になっているかも確かめる。';
+  const action = '🔴・⚠️ のページは、Search Console の URL検査で「インデックス登録をリクエスト」を行う。ページを変えたのに読まれていない場合は、sitemap.xml の更新日が変更日になっているかも確かめる。変更と同じ日に読まれたページは、最終クロールの時刻（日本時間）を、ページを変えた時刻（git の記録）と比べ、変更より前なら登録をリクエストする。';
   const alert = fetched && notIndexed + notCrawled > 0
     ? `⚠️ 要確認のページがあります（🔴 ${notIndexed}件・⚠️ ${notCrawled}件）。下の「🔎 クロールと登録の状態」の欄を確かめてください。`
     : '';
   const cell = (v) => v === null || v === undefined ? '–' : v;
+  // 変更と同じ日に読まれたページは、最終クロールを時刻つきで出す
+  const crawlCell = (r) => (r.lastCrawl && r.lastCrawl === r.lastmod && r.lastCrawlTime) ? r.lastCrawlTime : cell(r.lastCrawl);
 
   const lines = ['## 🔎 クロールと登録の状態（Search Console の URL検査）', '', summary, ''];
   if (failedNote) lines.push(failedNote, '');
   if (fetched) {
     lines.push('| ページ | 状況 | サイトの更新日 | Google の最終クロール | 登録の状態 |');
     lines.push('|-------|------|-------------|------------------|----------|');
-    items.forEach(r => lines.push(`| ${r.path} | ${r.status} | ${cell(r.lastmod)} | ${cell(r.lastCrawl)} | ${cell(r.coverageState)} |`));
+    items.forEach(r => lines.push(`| ${r.path} | ${r.status} | ${cell(r.lastmod)} | ${crawlCell(r)} | ${cell(r.coverageState)} |`));
     lines.push('', `_${action}_`, '');
   }
 
@@ -248,9 +258,9 @@ ${failedNote ? `<p style="font-size:13px;color:#b00;">${failedNote}</p>` : ''}
 ${fetched ? `
 <table border="1" cellspacing="0" style="border-collapse:collapse;font-size:14px;">
   <tr style="background:#f0f0f0;">${th('ページ')}${th('状況')}${th('サイトの更新日')}${th('Google の最終クロール')}${th('登録の状態')}</tr>
-  ${items.map(r => `<tr${rowBg(r.level)}>${tdl(r.path)}${tdl(r.status)}${tdl(cell(r.lastmod))}${tdl(cell(r.lastCrawl))}${tdl(cell(r.coverageState))}</tr>`).join('')}
+  ${items.map(r => `<tr${rowBg(r.level)}>${tdl(r.path)}${tdl(r.status)}${tdl(cell(r.lastmod))}${tdl(crawlCell(r))}${tdl(cell(r.coverageState))}</tr>`).join('')}
 </table>
-<p style="font-size:12px;color:#555;">${action}「サイトの更新日」は sitemap.xml の lastmod（ページを最後に変えた日）。Google が最後に読んだ日がこれより前なら、変更後のページはまだ検索に反映されていない。</p>` : ''}`;
+<p style="font-size:12px;color:#555;">${action}「サイトの更新日」は sitemap.xml の lastmod（ページを最後に変えた日）。Google が最後に読んだ日がこれより前なら、変更後のページはまだ検索に反映されていない。同じ日なら、日付だけでは前後が分からないため、最終クロールを時刻つきで示す。</p>` : ''}`;
 
   return { html, lines, alert, fetched };
 }
@@ -1247,7 +1257,7 @@ async function main() {
   lines.push('- [ ] 🟡 チャンスクエリをXで重点的に発信する');
   lines.push('- [ ] 流入元を確認し、弱いチャネルへの施策を検討する');
   lines.push('- [ ] 📄 ページ別パフォーマンスで科目ページの効果を確認する');
-  lines.push('- [ ] 🔎 登録されていない・変更後にまだ読まれていないページがあれば、Search Console で登録をリクエストする');
+  lines.push('- [ ] 🔎 登録されていない・変更後にまだ読まれていない・変更と同じ日に読まれたページがあれば、Search Console で登録をリクエストする（同じ日のページは、先にページを変えた時刻と比べる）');
 
   const issueBody = lines.join('\n');
   if (CREATE_ISSUE) {
