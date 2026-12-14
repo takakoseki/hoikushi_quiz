@@ -206,6 +206,27 @@
     observer.observe(card);
   }
 
+  // ---- クイズの計測（GA4） ----
+  // 検索から入った人が問題を解き始めたか・最後まで解いたかを測るため、クイズの開始と完了を送る
+  // （SEO施策の台帳 No.17。送る情報は GA4 のカスタム定義に登録しないとレポートに出ない。CLAUDE.md ルール22）。
+  // 復習は全科目の間違えた問題から出題するため、科目は 'all' とする。計測が失敗してもクイズの動作は妨げない。
+  function trackQuiz(eventName, params) {
+    try {
+      if (typeof gtag !== 'function') return;
+      gtag('event', eventName, Object.assign({
+        subject: state.isReviewMode ? 'all' : (state.selectedSubject || (window.PRESET_SUBJECT || 'unknown')),
+        quiz_mode: state.isReviewMode ? 'review' : 'normal',
+      }, params));
+    } catch (e) { /* 計測失敗は無視 */ }
+  }
+
+  // 正答率を3つの帯に分けて送る（細かい値は傾向を見るのに要らないため）
+  function scoreBand(rate) {
+    if (rate >= 80) return '80-100';
+    if (rate >= 50) return '50-79';
+    return '0-49';
+  }
+
   // ---- State ----
   let state = {
     selectedSubject: 'all',
@@ -322,6 +343,7 @@
     }
 
     state.queue = shuffle(pool).slice(0, QUIZ_COUNT);
+    trackQuiz('quiz_start', { question_count: state.queue.length });
     showScreen('screen-quiz');
     renderQuestion();
   }
@@ -438,6 +460,7 @@
     const wrong = state.sessionWrong.length;
     const correct = total - wrong;
     const rate = Math.round(correct / total * 100);
+    trackQuiz('quiz_complete', { question_count: total, score_band: scoreBand(rate) });
 
     document.getElementById('score-num').textContent = correct;
     document.getElementById('score-denom').textContent = '/ ' + total;
