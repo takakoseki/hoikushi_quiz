@@ -886,6 +886,10 @@ body {
 }
 .cmp-table thead th { background: #f0f0ec; font-weight: 700; }
 .cmp-table tbody th { background: #faf9f6; font-weight: 700; white-space: nowrap; }
+/* 科目ページのまとめ表（2列）。スマホ幅でも横にはみ出さないよう最小幅を外し、
+   見出しの列も折り返す。 */
+.cmp-table.is-compact { min-width: 0; }
+.cmp-table.is-compact tbody th { white-space: normal; width: 34%; }
 
 .field-card {
   background: var(--c-surface);
