@@ -82,6 +82,63 @@ async function ga4Rows(auth, requestBody) {
   return res.data.rows || [];
 }
 
+// ---- クイズの利用状況（ga4-quiz）の集計。API を呼ばないので、ダミーのデータで表示を確かめられる ----
+const SUBJECT_LABEL = { all: '全科目' };
+const QUIZ_MODE_LABEL = { normal: '通常', review: '復習' };
+const SCORE_BANDS = ['0-49', '50-79', '80-100'];   // app.js の scoreBand と同じ値
+const dimVal = (r, i) => r.dimensionValues[i].value;
+const metVal = (r, i) => parseFloat(r.metricValues[i].value);
+const share = (n, total) => (total > 0 ? pct(n / total) : '–');
+
+// target を GA4 のランディングページの値の一覧にする（all は絞り込みなし。GA4 の値は末尾に「/」が付かない）
+function quizLandingTargets(target) {
+  if (!target || target === 'all') return [];
+  return target.split(',').map((t) => t.trim()).filter(Boolean)
+    .map((t) => (t === '(not set)' ? t : toPath(t).replace(/(.)\/+$/, '$1')));
+}
+
+// 入口のページごとに、全セッションと、クイズを始めた・解き終えたセッションの数を並べる。最後に合計の行を足す
+function quizLandingTable(allRows, startRows, completeRows, limit) {
+  const byPage = (rows) => new Map(rows.map((r) => [dimVal(r, 0), metVal(r, 0)]));
+  const starts = byPage(startRows);
+  const completes = byPage(completeRows);
+  const list = allRows
+    .map((r) => ({ page: dimVal(r, 0), all: metVal(r, 0), start: starts.get(dimVal(r, 0)) || 0, complete: completes.get(dimVal(r, 0)) || 0 }))
+    .sort((a, b) => b.all - a.all);
+  if (list.length === 0) return [];
+  const sum = (key) => list.reduce((n, x) => n + x[key], 0);
+  const line = (x) => [x.page, x.all, x.start, share(x.start, x.all), x.complete, share(x.complete, x.all)];
+  return [...list.slice(0, limit).map(line),
+    line({ page: `合計（${list.length}ページ）`, all: sum('all'), start: sum('start'), complete: sum('complete') })];
+}
+
+// イベント名 × 科目 × 出題の種類 × 正答率の帯の回数を、科目 × 出題の種類ごとにまとめる
+function quizSubjectGroups(rows) {
+  const groups = new Map();
+  for (const r of rows) {
+    const [event, subject, mode, band] = [0, 1, 2, 3].map((i) => dimVal(r, i));
+    const key = subject + '|' + mode;
+    if (!groups.has(key)) {
+      groups.set(key, { subject: SUBJECT_LABEL[subject] || subject, mode: QUIZ_MODE_LABEL[mode] || mode, start: 0, complete: 0, bands: {} });
+    }
+    const g = groups.get(key);
+    if (event === 'quiz_start') g.start += metVal(r, 0);
+    if (event === 'quiz_complete') {
+      g.complete += metVal(r, 0);
+      g.bands[band] = (g.bands[band] || 0) + metVal(r, 0);
+    }
+  }
+  return [...groups.values()].sort((a, b) => b.start - a.start || b.complete - a.complete);
+}
+const quizCountTable = (groups) => groups.map((g) => [g.subject, g.mode, g.start, g.complete, share(g.complete, g.start)]);
+// 帯の割合は、帯が分かっている回数を分母にする（カスタム定義の登録前の分は帯が「(not set)」になるため、別の列に出す）
+function quizBandTable(groups) {
+  return groups.filter((g) => g.complete > 0).map((g) => {
+    const known = SCORE_BANDS.reduce((n, b) => n + (g.bands[b] || 0), 0);
+    return [g.subject, g.mode, ...SCORE_BANDS.map((b) => `${g.bands[b] || 0}（${share(g.bands[b] || 0, known)}）`), g.complete - known];
+  });
+}
+
 // ---- 調査の種類 ----
 const RECIPES = {
   // target: ページ（カンマ区切り）。例「kodomo-hoken,shokuji-eiyou」「top」
@@ -256,6 +313,57 @@ const RECIPES = {
       return html;
     },
   },
+
+  // target: 入口のページ（カンマ区切り）。例「hoiku-genri,top」「(not set)」。すべてのページなら「all」
+  // クイズの計測（app.js の quiz_start・quiz_complete。2026-12-14 から）を使って、
+  // 入口のページごとに、クイズを始めたセッションの数と割合を出す（すべての流入と、検索からの流入）。
+  // あわせて、科目 × 出題の種類ごとの回数と、正答率の帯の内訳を出す
+  'ga4-quiz': {
+    label: 'GA4 クイズの利用状況',
+    async run(auth) {
+      const landings = quizLandingTargets(TARGET);
+      const one = (fieldName, value) => ({ filter: { fieldName, stringFilter: { matchType: 'EXACT', value } } });
+      const byLanding = landings.length ? { filter: { fieldName: 'landingPage', inListFilter: { values: landings } } } : null;
+      const where = (...conds) => {
+        const expressions = conds.filter(Boolean);
+        return expressions.length ? { dimensionFilter: { andGroup: { expressions } } } : {};
+      };
+      let html = '';
+
+      const headers = ['入口のページ', 'セッション', 'クイズを始めた', '割合', '最後まで解いた', '割合'];
+      const SCOPES = [['すべての流入', null], ['検索からの流入', one('sessionDefaultChannelGroup', 'Organic Search')]];
+      for (const [label, scope] of SCOPES) {
+        try {
+          const req = { dimensions: [{ name: 'landingPage' }], metrics: [{ name: 'sessions' }], limit: 1000 };
+          const [all, starts, completes] = await Promise.all([
+            ga4Rows(auth, { ...req, ...where(byLanding, scope) }),
+            ga4Rows(auth, { ...req, ...where(byLanding, scope, one('eventName', 'quiz_start')) }),
+            ga4Rows(auth, { ...req, ...where(byLanding, scope, one('eventName', 'quiz_complete')) }),
+          ]);
+          html += `<p><strong>入口のページ別のセッション（${esc(label)}）</strong></p>`
+            + table(headers, quizLandingTable(all, starts, completes, LIMIT), 'この条件のセッションはありません。');
+        } catch (e) { html += failed(`入口のページ別のセッション（${label}）`, e); }
+      }
+      html += '<p style="font-size:12px;color:#555;">割合は、どちらも入口のページの全セッションに対するもの。'
+        + '入口が (not set) のセッションは、開いたままのタブでクイズを続けたもの（ページの表示がない）。前のセッションで始めたクイズを解き終えることがあるため、「最後まで解いた」が「始めた」を上回ることがある。</p>';
+
+      try {
+        const rows = await ga4Rows(auth, {
+          dimensions: [{ name: 'eventName' }, { name: 'customEvent:subject' }, { name: 'customEvent:quiz_mode' }, { name: 'customEvent:score_band' }],
+          metrics: [{ name: 'eventCount' }], limit: 1000,
+          ...where(byLanding, { filter: { fieldName: 'eventName', inListFilter: { values: ['quiz_start', 'quiz_complete'] } } }),
+        });
+        const groups = quizSubjectGroups(rows);
+        html += '<p><strong>科目 × 出題の種類別の回数</strong></p>'
+          + table(['科目', '出題の種類', '始めた', '最後まで解いた', '解き終えた割合'], quizCountTable(groups), 'クイズの記録はありません。')
+          + '<p><strong>正答率の帯の内訳（最後まで解いた回数）</strong></p>'
+          + table(['科目', '出題の種類', '0〜49%', '50〜79%', '80%以上', '帯が不明'], quizBandTable(groups), '最後まで解いた記録はありません。')
+          + '<p style="font-size:12px;color:#555;">復習は全科目の間違えた問題から出題するため、科目は「全科目」になる。'
+          + 'クイズの計測は 2026-12-14 から。出題の種類と正答率の帯は 2026-12-17 に GA4 のカスタム定義へ登録したため、それより前の分は (not set)・「帯が不明」になる。</p>';
+      } catch (e) { html += failed('科目 × 出題の種類別の回数', e); }
+      return html;
+    },
+  },
 };
 
 async function main() {
@@ -288,7 +396,12 @@ ${body}
   console.log(`✅ 調査メールを送信しました（${KIND}）`);
 }
 
-main().catch((err) => {
-  console.error('❌ 調査に失敗しました:', err.message);
-  process.exit(1);
-});
+// 直接実行したときだけ調査を動かす（require して集計の関数をダミーのデータで確かめるときは、メールを送らない）
+if (require.main === module) {
+  main().catch((err) => {
+    console.error('❌ 調査に失敗しました:', err.message);
+    process.exit(1);
+  });
+}
+
+module.exports = { RECIPES, quizLandingTargets, quizLandingTable, quizSubjectGroups, quizCountTable, quizBandTable };
